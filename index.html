@@ -146,6 +146,11 @@ table.lines input{width:100%}
 .visor{display:flex;justify-content:center;background:#F0F2F6;border-radius:8px;min-height:300px}
 .visor img{max-width:100%;max-height:68vh;object-fit:contain}
 .visor iframe{width:100%;height:68vh;border:0}
+.norec{margin-top:6px;background:var(--amberbg);border:1px solid #F4D8A6;border-radius:8px;padding:8px 10px;font-size:12.5px;color:#6B4300}
+.norec .btn{margin:4px 6px 0 0}
+.norec select{font-size:12.5px;padding:4px 6px;margin-top:4px;max-width:100%}
+tr.difalta td{background:#FFF7EC}
+.p-Aidentificar{background:var(--amberbg);color:#8A5300}
 </style>
 </head>
 <body>
@@ -188,7 +193,7 @@ var VISTA = 'panel';
 var ST = { stock:{q:'',base:'Todas',estado:'Todas',sort:'',dir:1},
            rem:{q:'',tipo:'Todos',desde:'',hasta:'',estado:'Todos'},
            mov:{q:'',tipo:'Todos',base:'Todas',desde:'',hasta:''},
-           conteo:{base:'QSB',vals:{},motivo:''},
+           conteo:{base:'QSB',vals:{},motivo:'',imp:null},
            nuevo:null };
 
 var VISTAS = [
@@ -200,6 +205,7 @@ var VISTAS = [
   {id:'conteo', t:'Conteo y ajuste', ico:'✓'},
   {sep:true},
   {id:'productos', t:'Productos', ico:'◆', adm:true},
+  {id:'clientes', t:'Clientes', ico:'◎', adm:true},
   {id:'config', t:'Configuración', ico:'⚙', adm:true}
 ];
 
@@ -240,8 +246,10 @@ function indexar(){
   D.movimientos.forEach(function(m){ var r=D._remById[m.remito_id]; if(r) r._lineas.push(m); });
   D._listas={
     proveedores: String(D.config.proveedores||'').split(',').map(function(s){return s.trim();}).filter(Boolean),
-    clientes: String(D.config.clientes||'').split(',').map(function(s){return s.trim();}).filter(Boolean)
+    clientes: (D.clientes&&D.clientes.length ? D.clientes.filter(function(c){return c.activo!=='NO';}).map(function(c){return c.nombre;})
+               : String(D.config.clientes||'').split(',').map(function(s){return s.trim();}).filter(Boolean))
   };
+  D.clientes = D.clientes || [];
 }
 
 /* Numeración de remitos de egreso: huecos por serie */
@@ -268,7 +276,7 @@ function siguienteEgreso(){
   var s=c[0]; return s.serie+'-'+('0000'+(s.max+1)).slice(-4);
 }
 function paraRevisar(){
-  return D.remitos.filter(function(r){ return r.obs && /verificar|sin cantidades|asumida/i.test(r.obs) && r.estado!=='Anulado'; });
+  return D.remitos.filter(function(r){ return r.estado!=='Anulado' && ((r.obs && /verificar|sin cantidades|asumida/i.test(r.obs)) || r.cliente===A_IDENT); });
 }
 
 /* Exportar a Excel (SheetJS) o CSV */
@@ -310,7 +318,7 @@ function render(){
   var def = VISTAS.filter(function(x){return x.id===VISTA;})[0];
   document.getElementById('titulo').textContent = def.t;
   document.getElementById('subtitulo').textContent = D.config.empresa||'';
-  ({panel:vPanel, stock:vStock, nuevo:vNuevo, remitos:vRemitos, movs:vMovs, conteo:vConteo, productos:vProductos, config:vConfig})[VISTA]();
+  ({panel:vPanel, stock:vStock, nuevo:vNuevo, remitos:vRemitos, movs:vMovs, conteo:vConteo, productos:vProductos, clientes:vClientes, config:vConfig})[VISTA]();
 }
 function recargar(silencioso){
   if(!silencioso) document.getElementById('loading').style.display='flex';
@@ -328,7 +336,7 @@ function mHead(t){ return '<div class="mh"><h3>'+t+'</h3><button class="x" oncli
 
 /* ====================== Admin ====================== */
 function toggleAdmin(){
-  if(CLAVE){ CLAVE=null; if(VISTA==='productos'||VISTA==='config') VISTA='panel'; pintarNav(); render(); toast('Sesión de administrador cerrada'); }
+  if(CLAVE){ CLAVE=null; if(VISTA==='productos'||VISTA==='config'||VISTA==='clientes') VISTA='panel'; pintarNav(); render(); toast('Sesión de administrador cerrada'); }
   else pedirClave(function(){ pintarNav(); render(); });
 }
 function pedirClave(cb){
@@ -489,7 +497,7 @@ function vNuevo(){
      '<label class="f">Responsable *<input type="text" id="nResp" value="'+esc(n.responsable)+'" placeholder="Nombre y apellido"></label>'+
      '<label class="f" style="grid-column:1/-1">Observaciones<input type="text" id="nObs" value="'+esc(n.obs)+'"></label></div>';
   h+='<datalist id="dlProv">'+D._listas.proveedores.map(function(x){return '<option value="'+esc(x)+'">';}).join('')+'</datalist>';
-  h+='<datalist id="dlCli">'+D._listas.clientes.map(function(x){return '<option value="'+esc(x)+'">';}).join('')+'</datalist>';
+  h+='<datalist id="dlCli">'+D._listas.clientes.map(function(x){ var c=clientePorNombre(x); return '<option value="'+esc(x)+'"'+(c&&c.alias?' label="'+esc(c.alias)+'"':'')+'>'; }).join('')+'<option value="'+A_IDENT+'" label="Cliente que no está en la lista"></datalist>';
   h+='<div id="nAvisos"></div>';
   if(n.tipo==='Consumo medido') h+='<div class="info">Usá <b>Consumo medido</b> cuando el consumo se calcula por diferencia de nivel en el tanque del cliente (sin remito). Cargá la cantidad <b>consumida</b>, no el nivel que quedó.</div>';
   h+='</div>';
@@ -519,7 +527,7 @@ function limpiarNuevo(){ var t=ST.nuevo.tipo; ST.nuevo=nuevoVacio(t); if(t==='In
 function leerCabecera(){
   var n=ST.nuevo, g=function(id){ var e=document.getElementById(id); return e?e.value:null; };
   if(g('nNum')!==null) n.numero=g('nNum'); if(g('nFecha')!==null) n.fecha=g('nFecha');
-  if(g('nOrigen')!==null) n.origen=g('nOrigen'); if(g('nCliente')!==null) n.cliente=g('nCliente');
+  if(g('nOrigen')!==null) n.origen=g('nOrigen'); if(g('nCliente')!==null){ if(g('nCliente')!==n.cliente) n.clienteRemito=''; n.cliente=g('nCliente'); }
   if(g('nEstado')!==null) n.estado=g('nEstado'); if(g('nBase')!==null) n.base=g('nBase');
   if(g('nResp')!==null) n.responsable=g('nResp'); if(g('nObs')!==null) n.obs=g('nObs');
 }
@@ -529,13 +537,13 @@ function pintarLineas(){
   if(n.tipo!=='Consumo medido' && n.estado!=='Emitido'){
     card.innerHTML='<h2>Productos</h2><div class="info">Un remito <b>'+n.estado.toLowerCase()+'</b> se registra sin productos, solo para que su número quede en la secuencia.</div>'; return; }
   var ps=prodsBase(n.base);
-  var opts=function(sel){ return '<option value="">— elegir producto —</option>'+ps.map(function(p){ return '<option value="'+p.id+'" '+(p.id===sel?'selected':'')+'>'+(n.base==='Todas'?'['+p.base+'] ':'')+esc(p.nombre)+' · '+p.unidad+'</option>'; }).join(''); };
+  var dl='<datalist id="dlProd">'+ps.map(function(p){ return '<option value="'+esc(valorProd(p))+'" label="'+esc([p.codigo_cs].concat(listaAlias(p.alias)).filter(Boolean).join(' · ')+' · '+p.unidad)+'">'; }).join('')+'</datalist>';
   var signo = n.tipo==='Ingreso'?1:-1;
   var h='<h2>Productos <span class="r muted small">Cantidad en Lt o Kg. Si cargás envases, la cantidad se calcula sola.</span></h2><table class="t lines"><thead><tr><th style="width:34%">Producto</th><th style="width:9%">Envases</th><th class="n" style="width:12%">Cantidad</th><th class="n">Stock actual</th><th class="n">Queda</th><th style="width:13%">Lote / N° IBC</th><th style="width:15%">Obs.</th><th></th></tr></thead><tbody>';
   n.lineas.forEach(function(l,i){
     var p=prod(l.producto_id), s=p?stk(p.id):null, q=parseNum(l.cantidad);
     var queda = (s && isFinite(q)) ? s.stock+signo*q : null;
-    h+='<tr><td><select onchange="setLinea('+i+',\'producto_id\',this.value,true)">'+opts(l.producto_id)+'</select></td>'+
+    h+='<tr style="vertical-align:top"><td><input type="text" list="dlProd" placeholder="Nombre, código o como figura en el remito" value="'+esc(p?valorProd(p):(l.texto||''))+'" onchange="resolverLinea('+i+',this.value)">'+(l.noRec?cajaNoRec(i,l):'')+'</td>'+
       '<td><input type="text" class="num" value="'+esc(l.envases)+'" '+(p&&p.capacidad?'':'disabled title="El producto no tiene capacidad de envase cargada"')+' placeholder="'+(p&&p.capacidad?'× '+nf(p.capacidad):'')+'" oninput="setEnvases('+i+',this.value)"></td>'+
       '<td><input type="text" class="num" id="lq'+i+'" value="'+esc(l.cantidad)+'" oninput="setLinea('+i+',\'cantidad\',this.value)"></td>'+
       '<td class="n muted">'+(s?nf(s.stock)+' '+s.unidad:'')+'</td><td class="n '+(queda!==null&&queda<0?'neg':'')+'" id="lr'+i+'">'+(queda!==null?nf(queda):'')+'</td>'+
@@ -544,7 +552,7 @@ function pintarLineas(){
       '<td><button class="del" title="Quitar" onclick="quitarLinea('+i+')">✕</button></td></tr>';
   });
   var tot=n.lineas.reduce(function(a,l){ var q=parseNum(l.cantidad); return a+(isFinite(q)?q:0); },0);
-  h+='</tbody></table><div class="toolbar" style="margin:10px 0 0"><button class="btn" onclick="agregarLinea()">＋ Agregar producto</button><span class="sp"></span><span class="muted">Total: <b id="lTot">'+nf(tot,0)+'</b></span></div>';
+  h+='</tbody></table>'+dl+'<div class="toolbar" style="margin:10px 0 0"><button class="btn" onclick="agregarLinea()">＋ Agregar producto</button><span class="sp"></span><span class="muted">Total: <b id="lTot">'+nf(tot,0)+'</b></span></div>';
   card.innerHTML=h;
 }
 function setLinea(i,k,v,repintar){ ST.nuevo.lineas[i][k]=v; if(k==='producto_id'){ ST.nuevo.lineas[i].envases=''; }
@@ -583,12 +591,18 @@ function guardarRemito(forzar){
   var lineas = conLineas ? n.lineas.filter(function(l){return l.producto_id||String(l.cantidad).trim();}) : [];
   for(var i=0;i<lineas.length;i++){
     var q=parseNum(lineas[i].cantidad);
-    if(!lineas[i].producto_id){ toast('Línea '+(i+1)+': falta elegir el producto','bad'); return; }
+    if(!lineas[i].producto_id){ toast('Línea '+(i+1)+': '+(lineas[i].texto?'el producto "'+lineas[i].texto+'" no está reconocido. Asocialo o elegilo de la lista.':'falta elegir el producto'),'bad'); return; }
     if(!(q>0)){ toast('Línea '+(i+1)+': cantidad inválida','bad'); return; }
   }
   if(n.tipo==='Egreso' && !String(n.cliente).trim() && n.estado==='Emitido'){ toast('Falta el cliente / destino','bad'); return; }
+  if(n.tipo!=='Ingreso' && String(n.cliente).trim() && n.cliente!==A_IDENT && !(n.tipo==='Egreso' && n.estado!=='Emitido')){
+    var cr=resolverCliente(n.cliente);
+    if(!cr){ preguntarCliente(); return; }
+    n.cliente=cr.nombre;
+  }
+  if(n.cliente===A_IDENT && !String(n.clienteRemito||'').trim()){ preguntarCliente(); return; }
   var payload={ tipo:n.tipo, numero:n.numero, fecha:n.fecha, origen:n.tipo==='Ingreso'?n.origen:(n.tipo==='Egreso'?'QSB':''), cliente:n.tipo==='Ingreso'?'':n.cliente,
-    base:n.base==='Todas'?'':n.base, estado:n.tipo==='Egreso'?n.estado:'Emitido', obs:n.obs, responsable:n.responsable,
+    base:n.base==='Todas'?'':n.base, estado:n.tipo==='Egreso'?n.estado:'Emitido', obs:n.obs, responsable:n.responsable, cliente_remito:n.cliente===A_IDENT?n.clienteRemito:'',
     lineas:lineas.map(function(l){ return {producto_id:l.producto_id,cantidad:parseNum(l.cantidad),lote:l.lote,obs:l.obs}; }), forzar:!!forzar };
   var b=document.getElementById('nGuardar'); b.disabled=true; b.textContent='Guardando…';
   lsSet('qsb_resp', n.responsable||'');
@@ -634,7 +648,7 @@ function tablaRemitos(){
   if(!rows.length) h+='<tr><td colspan="11" class="empty">Sin resultados</td></tr>';
   rows.forEach(function(r){
     var tot=r._lineas.reduce(function(a,m){return a+Number(m.delta);},0);
-    h+='<tr class="click" onclick="verRemito(\''+r.id+'\')"><td>'+ff(r.fecha)+'</td><td>'+pill(r.tipo)+'</td><td class="nw"><b>'+esc(r.numero)+'</b></td><td>'+esc(r.tipo==='Ingreso'?r.origen:r.cliente)+'</td><td>'+(r.base?pill(r.base):'')+'</td><td class="n">'+r._lineas.length+'</td><td class="n">'+(r._lineas.length?(tot>0?'+':'')+nf(tot):'–')+'</td><td>'+pill(r.estado)+'</td><td class="small muted">'+esc(r.responsable)+'</td><td class="small">'+(adjuntosRem(r).length?adjuntosRem(r).length:'')+'</td><td>'+(r.obs?'<span title="'+esc(r.obs)+'">💬</span>':'')+'</td></tr>';
+    h+='<tr class="click" onclick="verRemito(\''+r.id+'\')"><td>'+ff(r.fecha)+'</td><td>'+pill(r.tipo)+'</td><td class="nw"><b>'+esc(r.numero)+'</b></td><td>'+(r.cliente===A_IDENT?pill('A identificar')+' <span class="small">'+esc(r.cliente_remito)+'</span>':esc(r.tipo==='Ingreso'?r.origen:r.cliente))+'</td><td>'+(r.base?pill(r.base):'')+'</td><td class="n">'+r._lineas.length+'</td><td class="n">'+(r._lineas.length?(tot>0?'+':'')+nf(tot):'–')+'</td><td>'+pill(r.estado)+'</td><td class="small muted">'+esc(r.responsable)+'</td><td class="small">'+(adjuntosRem(r).length?adjuntosRem(r).length:'')+'</td><td>'+(r.obs?'<span title="'+esc(r.obs)+'">💬</span>':'')+'</td></tr>';
   });
   h+='</tbody><tfoot><tr><td colspan="11">'+rows.length+' remitos</td></tr></tfoot></table>';
   document.getElementById('tRem').innerHTML=h;
@@ -662,6 +676,12 @@ function verRemito(id){
     '<div class="kv"><div><b>Fecha</b>'+ff(r.fecha)+'</div><div><b>'+(r.tipo==='Ingreso'?'Proveedor':'Cliente')+'</b>'+esc((r.tipo==='Ingreso'?r.origen:r.cliente)||'–')+'</div><div><b>Base</b>'+esc(r.base||'–')+'</div><div><b>Responsable</b>'+esc(r.responsable||'–')+'</div>'+
     '<div style="grid-column:span 2"><b>Observaciones</b>'+esc(r.obs||'–')+'</div><div><b>Cargado</b>'+esc(r.creado||'–')+'</div><div><b>ID</b>'+r.id+'</div>'+
     (r.anulado_motivo?'<div style="grid-column:span 4"><b>Anulación</b><span class="neg">'+esc(r.anulado_motivo)+'</span></div>':'')+'</div>';
+  if(r.cliente===A_IDENT){
+    h+='<div class="warn"><b>Cliente a identificar.</b> En el remito figura: <b>"'+esc(r.cliente_remito)+'"</b>.<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">'+
+      '<select id="asCli"><option value="">— elegir cliente —</option>'+D._listas.clientes.map(function(c){return '<option>'+esc(c)+'</option>';}).join('')+'</select>'+
+      '<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="asAli" checked> recordar este nombre para la próxima</label>'+
+      '<button class="btn sm pri" onclick="asignarCliente(\''+r.id+'\')">Asignar (pide clave)</button></div><div class="small" style="margin-top:4px">Si es un cliente nuevo, primero dalo de alta en <b>Clientes</b>.</div></div>';
+  }
   if(r._lineas.length){
     h+='<table class="t"><thead><tr><th>Producto</th><th>Base</th><th class="n">Cantidad</th><th>Lote / IBC</th><th>Obs.</th></tr></thead><tbody>';
     r._lineas.forEach(function(m){ var p=prod(m.producto_id)||{nombre:m.producto_id}; h+='<tr class="click" onclick="kardex(\''+m.producto_id+'\')"><td><b>'+esc(p.nombre)+'</b></td><td>'+pill(p.base||'')+'</td><td class="n">'+(m.delta>0?'+':'')+nf(m.delta)+' '+(p.unidad||'')+'</td><td>'+esc(m.lote)+'</td><td class="small">'+esc(m.obs)+'</td></tr>'; });
@@ -670,7 +690,7 @@ function verRemito(id){
   var adj=adjuntosRem(r);
   h+='<h4 style="margin:18px 0 8px;color:var(--navy)">Adjuntos ('+adj.length+')</h4>';
   adj.forEach(function(a){
-    h+='<div class="adj"><span class="ic">'+(a.mime==='application/pdf'?'📄':'🖼')+'</span><span class="nm"><b>'+esc(a.nombre)+'</b><br><span class="muted small">'+tamTxt(a.tam)+' · '+esc(ff(a.fecha))+' '+esc(String(a.fecha||'').slice(11))+(a.por?' · '+esc(a.por):'')+'</span></span>'+
+    h+='<div class="adj"><span class="ic">'+(a.mime==='application/pdf'?'📄':/sheet/.test(a.mime)?'📊':'🖼')+'</span><span class="nm"><b>'+esc(a.nombre)+'</b><br><span class="muted small">'+tamTxt(a.tam)+' · '+esc(ff(a.fecha))+' '+esc(String(a.fecha||'').slice(11))+(a.por?' · '+esc(a.por):'')+'</span></span>'+
       '<button class="btn sm" onclick="verAdjunto(\''+r.id+'\',\''+a.id+'\')">Ver</button><button class="btn sm" onclick="verAdjunto(\''+r.id+'\',\''+a.id+'\',true)">⬇</button>'+
       '<button class="btn sm red" title="Quitar (pide clave)" onclick="quitarAdjunto(\''+r.id+'\',\''+a.id+'\')">✕</button></div>';
   });
@@ -693,7 +713,7 @@ function anular(id){
 }
 
 /* ====================== Adjuntos ====================== */
-var TIPOS_ADJ_OK=['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/heic'];
+var TIPOS_ADJ_OK=['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/heic','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 function adjuntosRem(r){ if(!r||!r.adjuntos) return []; try{ var a=JSON.parse(r.adjuntos); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
 function tamTxt(b){ b=Number(b)||0; return b>=1048576? nf(b/1048576,1)+' MB' : nf(Math.max(1,b/1024))+' KB'; }
 function leerArchivo(file){ return new Promise(function(res,rej){ var fr=new FileReader(); fr.onload=function(){res(fr.result);}; fr.onerror=function(){rej(new Error('No se pudo leer '+file.name));}; fr.readAsDataURL(file); }); }
@@ -735,7 +755,7 @@ function verAdjunto(remitoId, fileId, descargar){
   toast('Abriendo adjunto…');
   srv('api_obtenerAdjunto',remitoId,fileId).then(function(a){
     var url=URL.createObjectURL(b64ABlob(a.base64,a.mime));
-    if(descargar){ var l=document.createElement('a'); l.href=url; l.download=a.nombre; document.body.appendChild(l); l.click(); l.remove(); toast('Descargando '+a.nombre,'ok'); return; }
+    if(descargar || !/^(image\/|application\/pdf)/.test(a.mime)){ var l=document.createElement('a'); l.href=url; l.download=a.nombre; document.body.appendChild(l); l.click(); l.remove(); toast('Descargando '+a.nombre,'ok'); return; }
     var r=remito(remitoId)||{};
     var cuerpo = a.mime==='application/pdf' ? '<iframe src="'+url+'"></iframe>' : '<img src="'+url+'" alt="'+esc(a.nombre)+'">';
     modal(mHead('📎 '+esc(a.nombre)+' <span class="muted small" style="font-weight:400">· Remito '+esc(r.numero)+'</span>')+'<div class="mb"><div class="visor">'+cuerpo+'</div></div>'+
@@ -753,6 +773,198 @@ function quitarAdjunto(remitoId, fileId){
       .catch(function(e){ toast(e.message,'bad'); }); };
   };
   if(!CLAVE) pedirClave(go); else go();
+}
+
+/* ====================== Alias, clientes e importación (v1.2) ====================== */
+var A_IDENT='A identificar';
+function normN(t){ return String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]/g,''); }
+function listaAlias(t){ return String(t||'').split(/[;\n]+/).map(function(x){return x.trim();}).filter(Boolean); }
+function valorProd(p){ return p.nombre+' ['+p.id+']'; }
+function clavesProd(p){
+  var k=[p.nombre,p.id,p.codigo_cs].concat(listaAlias(p.alias)).concat(String(p.nombre).split('/'));
+  return k.map(normN).filter(function(x){return x.length>=2;});
+}
+/* Busca un producto por cualquier nombre conocido dentro de una base ('Todas' = todas). Devuelve null si no hay o si es ambiguo. */
+function buscarProd(txt, base){
+  var m=String(txt||'').match(/\[((?:QSB|GSJ)-\d+)\]\s*$/); if(m && prod(m[1])) return prod(m[1]);
+  var k=normN(txt); if(!k) return null;
+  var hits=prodsBase(base).filter(function(p){ return clavesProd(p).indexOf(k)>=0; });
+  return hits.length===1 ? hits[0] : null;
+}
+function bigramas(s){ var o={}; for(var i=0;i<s.length-1;i++){ var b=s.substr(i,2); o[b]=(o[b]||0)+1; } return o; }
+function sinMarca(t){ return String(t||'').replace(/\b(QSB|HYGT)\b/gi,' '); }
+function parecido(a,b){
+  a=normN(sinMarca(a)); b=normN(sinMarca(b)); if(!a||!b) return 0; if(a===b) return 1;
+  if(a.length>=3 && b.length>=3 && (a.indexOf(b)>=0||b.indexOf(a)>=0)) return 0.85;
+  var A=bigramas(a), B=bigramas(b), inter=0, na=0, nb=0, k;
+  for(k in A){ na+=A[k]; if(B[k]) inter+=Math.min(A[k],B[k]); } for(k in B) nb+=B[k];
+  return na+nb ? 2*inter/(na+nb) : 0;
+}
+function sugerencias(txt, base, n){
+  return prodsBase(base).map(function(p){
+    var best=0; [p.nombre,p.codigo_cs,p.descripcion].concat(listaAlias(p.alias)).concat(String(p.nombre).split('/')).forEach(function(x){ best=Math.max(best,parecido(txt,x)); });
+    return {p:p,s:best}; }).filter(function(x){return x.s>=0.35;}).sort(function(a,b){return b.s-a.s;}).slice(0,n||3).map(function(x){return x.p;});
+}
+function resolverLinea(i, txt){
+  var n=ST.nuevo, l=n.lineas[i]; txt=String(txt||'').trim();
+  if(!txt){ l.producto_id=''; l.texto=''; l.noRec=false; pintarLineas(); avisosNuevo(); return; }
+  var p=buscarProd(txt, n.base);
+  if(p){ if(l.producto_id!==p.id) l.envases=''; l.producto_id=p.id; l.texto=''; l.noRec=false; }
+  else { l.producto_id=''; l.texto=txt; l.noRec=true; }
+  pintarLineas(); avisosNuevo();
+}
+function cajaNoRec(i,l){
+  var n=ST.nuevo, sug=sugerencias(l.texto, n.base, 3);
+  return '<div class="norec"><b>"'+esc(l.texto)+'"</b> no está en la lista. ¿Es alguno de estos?<br>'+
+    sug.map(function(p){ return '<button class="btn sm" onclick="asociarLinea('+i+',\''+p.id+'\')">'+esc(p.nombre)+(n.base==='Todas'?' ['+p.base+']':'')+'</button>'; }).join('')+
+    '<select onchange="if(this.value) asociarLinea('+i+',this.value)"><option value="">Otro producto…</option>'+prodsBase(n.base).map(function(p){ return '<option value="'+p.id+'">'+(n.base==='Todas'?'['+p.base+'] ':'')+esc(p.nombre)+'</option>'; }).join('')+'</select>'+
+    '<div style="margin-top:4px">Al elegir, la app recuerda <b>"'+esc(l.texto)+'"</b> como otro nombre de ese producto. Si es un producto nuevo, dalo de alta en <a class="lnk" onclick="ir(\'productos\')">Productos</a> (pide clave).</div></div>';
+}
+function asociarLinea(i, pid){
+  var l=ST.nuevo.lineas[i], txt=l.texto;
+  toast('Guardando "'+txt+'" como otro nombre de '+prod(pid).nombre+'…');
+  srv('api_agregarAlias', pid, txt, false).then(function(d){ aplicarDatos(d); l.producto_id=pid; l.texto=''; l.noRec=false; l.envases=''; pintarLineas(); avisosNuevo(); toast('Listo: la próxima vez "'+txt+'" se reconoce solo','ok'); })
+    .catch(function(e){ toast(e.message,'bad'); });
+}
+/* Clientes */
+function clientePorNombre(n){ return (D.clientes||[]).filter(function(c){return c.nombre===n;})[0]; }
+function resolverCliente(txt){
+  var k=normN(txt); if(!k) return null;
+  var hits=(D.clientes||[]).filter(function(c){ return c.activo!=='NO' && [c.nombre].concat(listaAlias(c.alias)).map(normN).indexOf(k)>=0; });
+  if(hits.length===1) return hits[0];
+  if(!(D.clientes||[]).length && D._listas.clientes.map(normN).indexOf(k)>=0) return {nombre:D._listas.clientes.filter(function(x){return normN(x)===k;})[0]};
+  return null;
+}
+function preguntarCliente(){
+  var n=ST.nuevo, txt=n.cliente===A_IDENT?(n.clienteRemito||''):String(n.cliente||'').trim();
+  var sug=(D.clientes||[]).filter(function(c){return c.activo!=='NO';}).map(function(c){ var s=Math.max.apply(null,[c.nombre].concat(listaAlias(c.alias)).map(function(x){return parecido(txt,x);})); return {c:c,s:s}; })
+    .sort(function(a,b){return b.s-a.s;});
+  modal(mHead('Cliente no registrado')+'<div class="mb">'+
+    '<label class="f">Cliente tal como figura en el remito<input type="text" id="pcTxt" value="'+esc(txt)+'"></label>'+
+    '<div style="margin:14px 0 6px"><b>¿Es un cliente que ya existe con otro nombre?</b></div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="pcSel"><option value="">— elegir cliente —</option>'+sug.map(function(x){return '<option value="'+esc(x.c.id)+'">'+esc(x.c.nombre)+'</option>';}).join('')+'</select>'+
+    '<button class="btn" onclick="clienteExistente()">Es este (recordar el nombre)</button></div>'+
+    '<div style="margin:16px 0 6px"><b>¿No sabés quién es?</b></div>'+
+    '<button class="btn pri" onclick="clienteAIdentificar()">Guardar como "A identificar"</button>'+
+    '<div class="muted small" style="margin-top:6px">El remito se guarda igual y queda en <b>Para revisar</b> hasta que alguien le asigne el cliente correcto.</div>'+
+    '</div><div class="mf"><button class="btn" onclick="cerrar()">Volver al remito</button></div>','sm');
+}
+function clienteExistente(){
+  var id=document.getElementById('pcSel').value, txt=document.getElementById('pcTxt').value.trim();
+  if(!id){ toast('Elegí un cliente','bad'); return; }
+  var c=(D.clientes||[]).filter(function(x){return x.id===id;})[0];
+  var seguir=function(){ ST.nuevo.cliente=c.nombre; ST.nuevo.clienteRemito=''; var el=document.getElementById('nCliente'); if(el) el.value=c.nombre; cerrar(); guardarRemito(); };
+  if(!txt || normN(txt)===normN(c.nombre)){ seguir(); return; }
+  srv('api_aliasCliente', id, txt).then(function(d){ aplicarDatos(d); c=clientePorNombre(c.nombre)||c; seguir(); }).catch(function(e){ toast(e.message,'bad'); });
+}
+function clienteAIdentificar(){
+  var txt=document.getElementById('pcTxt').value.trim();
+  if(!txt){ toast('Escribí el cliente como figura en el remito','bad'); return; }
+  ST.nuevo.cliente=A_IDENT; ST.nuevo.clienteRemito=txt; var el=document.getElementById('nCliente'); if(el) el.value=A_IDENT;
+  cerrar(); guardarRemito();
+}
+function asignarCliente(remitoId){
+  var c=document.getElementById('asCli').value, ali=document.getElementById('asAli').checked;
+  if(!c){ toast('Elegí el cliente','bad'); return; }
+  var go=function(){ srv('api_asignarCliente',CLAVE,remitoId,c,ali).then(function(d){ aplicarDatos(d); render(); verRemito(remitoId); toast('Cliente asignado','ok'); }).catch(function(e){ toast(e.message,'bad'); }); };
+  if(!CLAVE) pedirClave(go); else go();
+}
+function vClientes(){
+  var h='<div class="toolbar"><span class="muted small">Los nombres alternativos sirven para reconocer al cliente aunque el remito lo escriba distinto (ej.: "E.F.O.", "El Fortín").</span><span class="sp"></span><button class="btn pri" onclick="editarCliente()">＋ Nuevo cliente</button></div>';
+  var ai=D.remitos.filter(function(r){return r.cliente===A_IDENT && r.estado!=='Anulado';});
+  if(ai.length) h+='<div class="warn">Hay <b>'+ai.length+'</b> remito(s) con cliente "A identificar". <a class="lnk" onclick="verRevisar()">Ver cuáles</a></div>';
+  h+='<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Cliente</th><th>Nombres alternativos</th><th class="n">Remitos</th><th>Activo</th><th></th></tr></thead><tbody>';
+  (D.clientes||[]).forEach(function(c){
+    var n=D.remitos.filter(function(r){return r.cliente===c.nombre;}).length;
+    h+='<tr style="'+(c.activo==='NO'?'opacity:.5':'')+'"><td class="muted">'+esc(c.id)+'</td><td><b>'+esc(c.nombre)+'</b></td><td class="small muted">'+esc(c.alias||'')+'</td><td class="n">'+n+'</td><td>'+(c.activo==='NO'?'No':'Sí')+'</td><td><button class="btn sm" onclick="editarCliente(\''+c.id+'\')">Editar</button></td></tr>';
+  });
+  if(!(D.clientes||[]).length) h+='<tr><td colspan="6" class="empty">Todavía no hay clientes. Ejecutá la función <b>actualizar</b> en Apps Script para crear la lista.</td></tr>';
+  document.getElementById('view').innerHTML=h+'</tbody></table></div>';
+}
+function editarCliente(id){
+  var c=id?(D.clientes||[]).filter(function(x){return x.id===id;})[0]:{nombre:'',alias:'',activo:'SI'};
+  modal(mHead(id?'Editar '+esc(c.nombre):'Nuevo cliente')+'<div class="mb"><div class="form">'+
+    '<label class="f">Nombre del cliente *<input type="text" id="clNom" value="'+esc(c.nombre)+'"></label>'+
+    '<label class="f">Nombres alternativos (separados por punto y coma)<textarea id="clAli" rows="2" placeholder="Ej.: E.F.O.; El Fortín">'+esc(c.alias||'')+'</textarea></label>'+
+    (id?'<label class="f">Activo<select id="clAct"><option value="SI" '+(c.activo!=='NO'?'selected':'')+'>Sí</option><option value="NO" '+(c.activo==='NO'?'selected':'')+'>No</option></select></label>':'')+
+    (id?'<div class="muted small">Si cambiás el nombre, se actualiza también en los remitos ya cargados.</div>':'')+
+    '</div></div><div class="mf"><button class="btn" onclick="cerrar()">Cancelar</button><button class="btn pri" id="clOk">Guardar</button></div>','sm');
+  document.getElementById('clOk').onclick=function(){ this.disabled=true;
+    var o={id:id||'',nombre:document.getElementById('clNom').value,alias:document.getElementById('clAli').value,activo:id?document.getElementById('clAct').value:'SI'};
+    srv('api_guardarCliente',CLAVE,o).then(function(d){ aplicarDatos(d); cerrar(); vClientes(); toast('Cliente guardado','ok'); })
+      .catch(function(e){ toast(e.message,'bad'); document.getElementById('clOk').disabled=false; }); };
+}
+/* Importar Excel de QSB Chemical Warehouse */
+function difGrande(dif,stock,p){ dif=Math.abs(dif); if(!dif) return false; return (stock? dif/Math.abs(stock)>0.10 : true) || (p&&p.capacidad? dif>=p.capacidad/2 : false); }
+function fechaCW(v){
+  if(v instanceof Date && !isNaN(v)){ var z=function(n){return ('0'+n).slice(-2);}; return v.getFullYear()+'-'+z(v.getMonth()+1)+'-'+z(v.getDate()); }
+  var m=String(v||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m? m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2) : '';
+}
+function importarCW(file){
+  if(!file) return;
+  if(!window.XLSX){ toast('No se pudo cargar el lector de Excel. Revisá la conexión a internet y recargá la página.','bad'); return; }
+  file.arrayBuffer().then(function(buf){
+    var wb=XLSX.read(buf,{type:'array',cellDates:true});
+    var nom=['Stock del conteo','Stock actual'].filter(function(n){return wb.Sheets[n];})[0] || wb.SheetNames[0];
+    var rows=XLSX.utils.sheet_to_json(wb.Sheets[nom],{header:1,defval:'',raw:true});
+    var hi=-1; for(var i=0;i<rows.length;i++){ var r=rows[i].map(function(x){return normN(x);}); if(r.indexOf('CODIGO')>=0 && r.indexOf('PRODUCTO')>=0){ hi=i; break; } }
+    if(hi<0) throw new Error('No encontré la tabla de productos (columnas Código y Producto). ¿Es un Excel de la Chemical Warehouse?');
+    var cab=rows[hi].map(function(x){return normN(x);}), col=function(){ for(var a=0;a<arguments.length;a++){ var j=cab.indexOf(arguments[a]); if(j>=0) return j; } return -1; };
+    var cCod=col('CODIGO'), cPro=col('PRODUCTO'), cUni=col('UNIDAD'), cSt=col('STOCKFINAL','STOCKACTUAL','STOCKCONTADO'), cEst=col('ESTADO'), cFec=col('FECHAYHORADECARGA','ULTIMAACTUALIZACION');
+    if(cSt<0) throw new Error('No encontré la columna de stock (Stock final / Stock actual).');
+    var meta={}; rows.slice(0,hi).forEach(function(r){ if(r[0]) meta[normN(r[0])]=r[1]; });
+    var items=[]; rows.slice(hi+1).forEach(function(r){
+      var cod=String(r[cCod]||'').trim(), nombre=String(r[cPro]||'').trim(); if(!cod && !nombre) return;
+      var v=r[cSt], est=cEst>=0?String(r[cEst]||''):'';
+      items.push({cod:cod,nombre:nombre,unidad:cUni>=0?String(r[cUni]||''):'',stock:(v===''||v===null)?null:Number(v),noContado:/no contado/i.test(est),estado:est,fecha:cFec>=0?fechaCW(r[cFec]):''});
+    });
+    var fecha=fechaCW(meta.FIN)||items.map(function(x){return x.fecha;}).filter(Boolean).sort().pop()||'';
+    ST.conteo.imp={archivo:file, nombre:file.name, hoja:nom, baseExcel:String(meta.BASE||''), responsable:String(meta.RESPONSABLE||''), fecha:fecha, items:items, incluirNoContados:nom==='Stock actual'};
+    emparejarImport(); vConteo();
+    toast('Excel leído: '+items.length+' productos','ok');
+  }).catch(function(e){ toast('No se pudo leer el Excel: '+e.message,'bad'); });
+}
+function emparejarImport(){
+  var imp=ST.conteo.imp, base=ST.conteo.base; if(!imp) return;
+  ST.conteo.vals={};
+  imp.items.forEach(function(it){
+    it.p = buscarProd(it.cod, base) || buscarProd(it.nombre, base) || null;
+    it.usar = it.stock!==null && isFinite(it.stock) && (!it.noContado || imp.incluirNoContados);
+    if(it.p && it.usar){
+      var prev=parseNum(ST.conteo.vals[it.p.id]); ST.conteo.vals[it.p.id]=String((isFinite(prev)?prev:0)+it.stock);
+    }
+  });
+  if(!ST.conteo.motivo) ST.conteo.motivo='Conteo Chemical Warehouse'+(imp.fecha?' del '+ff(imp.fecha):'')+(imp.responsable?' ('+imp.responsable+')':'');
+}
+function panelImport(imp){
+  var base=ST.conteo.base;
+  var usados=imp.items.filter(function(x){return x.usar;}), ok=usados.filter(function(x){return x.p;}), sin=usados.filter(function(x){return !x.p;});
+  var noCont=imp.items.filter(function(x){return x.noContado && x.stock!==null;}).length, vacios=imp.items.filter(function(x){return x.stock===null;}).length;
+  var uni=ok.filter(function(x){ return x.unidad && normN(x.unidad).charAt(0)!==normN(x.p.unidad).charAt(0); });
+  var idsOk={}; ok.forEach(function(x){ idsOk[x.p.id]=1; });
+  var post=imp.fecha? D.movimientos.filter(function(m){ return idsOk[m.producto_id] && m.anulado!=='SI' && m.fecha>imp.fecha; }) : [];
+  var remPost={}; post.forEach(function(m){ var r=remito(m.remito_id); if(r) remPost[r.numero]=1; });
+  var baseMal = imp.baseExcel && ((/GSJ/i.test(imp.baseExcel) && base!=='GSJ') || (!/GSJ/i.test(imp.baseExcel) && base==='GSJ'));
+  var h='<div class="info" style="margin-top:10px"><b>📊 '+esc(imp.nombre)+'</b> · hoja "'+esc(imp.hoja)+'"'+(imp.baseExcel?' · '+esc(imp.baseExcel):'')+(imp.fecha?' · conteo del <b>'+ff(imp.fecha)+'</b>':'')+(imp.responsable?' · '+esc(imp.responsable):'')+
+    '<br><b>'+ok.length+'</b> producto(s) reconocido(s) y cargado(s) abajo en <b>Stock físico</b>'+(sin.length?' · <b class="neg">'+sin.length+' sin reconocer</b>':'')+(vacios?' · '+vacios+' sin dato en el Excel (se ignoran)':'')+'.';
+  if(noCont) h+='<br><label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" '+(imp.incluirNoContados?'checked':'')+' onchange="ST.conteo.imp.incluirNoContados=this.checked;emparejarImport();vConteo()"> Incluir también los '+noCont+' productos marcados "No contado (se mantiene)" (usa su último valor conocido, que puede ser viejo)</label>';
+  h+='</div>';
+  if(baseMal) h+='<div class="err">⚠ El Excel dice <b>'+esc(imp.baseExcel)+'</b> y estás ajustando la base <b>'+base+'</b>. Revisá que sea la base correcta.</div>';
+  if(post.length) h+='<div class="warn">⚠ Hay <b>'+post.length+'</b> movimiento(s) cargados <b>después</b> del conteo ('+Object.keys(remPost).slice(0,8).map(esc).join(', ')+(Object.keys(remPost).length>8?'…':'')+'). El stock del sistema ya los incluye y el conteo no: la diferencia puede ser falsa. Conviene registrar el ajuste con la fecha del conteo y revisar esos productos.</div>';
+  if(uni.length) h+='<div class="warn">⚠ Unidad distinta en: '+uni.map(function(x){return esc(x.p.nombre)+' (Excel: '+esc(x.unidad)+', sistema: '+x.p.unidad+')';}).join('; ')+'.</div>';
+  if(sin.length){
+    h+='<div class="warn"><b>Productos del Excel que no se reconocieron en la base '+base+':</b><table class="t" style="margin-top:6px;background:#fff"><thead><tr><th>Código</th><th>Producto</th><th class="n">Stock</th><th>¿Cuál es en Control de Remitos?</th></tr></thead><tbody>'+
+      sin.map(function(x){ var k=imp.items.indexOf(x), sg=sugerencias(x.cod+' '+x.nombre, base, 1)[0];
+        return '<tr><td><b>'+esc(x.cod)+'</b></td><td class="small">'+esc(x.nombre)+'</td><td class="n">'+nf(x.stock)+' '+esc(x.unidad)+'</td><td><select onchange="if(this.value) asociarImport('+k+',this.value)"><option value="">— no está / ignorar —</option>'+
+          prodsBase(base).map(function(p){ return '<option value="'+p.id+'">'+esc(p.nombre)+(p.codigo_cs?' ('+esc(p.codigo_cs)+')':'')+(sg&&sg.id===p.id?' ← sugerido':'')+'</option>'; }).join('')+'</select></td></tr>'; }).join('')+
+      '</tbody></table><div class="small" style="margin-top:4px">Al asociar, la app guarda el código para reconocerlo sola la próxima vez. Los que no estén en esta base se ignoran.</div></div>';
+  }
+  return h;
+}
+function asociarImport(k, pid){
+  var it=ST.conteo.imp.items[k], p=prod(pid);
+  srv('api_agregarAlias', pid, it.cod||it.nombre, !p.codigo_cs).then(function(d){ aplicarDatos(d); emparejarImport(); vConteo(); toast('"'+(it.cod||it.nombre)+'" asociado a '+p.nombre,'ok'); })
+    .catch(function(e){ toast(e.message,'bad'); });
 }
 
 /* ====================== Vista: Movimientos ====================== */
@@ -792,19 +1004,22 @@ function exportarMovs(){
 /* ====================== Vista: Conteo y ajuste ====================== */
 function vConteo(){
   var c=ST.conteo;
-  var h='<div class="card"><div class="toolbar" style="margin-bottom:6px"><div class="seg">'+['QSB','GSJ'].map(function(b){return '<button class="'+(c.base===b?'on':'')+'" onclick="ST.conteo.base=\''+b+'\';ST.conteo.vals={};vConteo()">Base '+b+'</button>';}).join('')+'</div>'+
+  var h='<div class="card"><div class="toolbar" style="margin-bottom:6px"><div class="seg">'+['QSB','GSJ'].map(function(b){return '<button class="'+(c.base===b?'on':'')+'" onclick="ST.conteo.base=\''+b+'\';ST.conteo.vals={};emparejarImport();vConteo()">Base '+b+'</button>';}).join('')+'</div>'+
     '<span class="sp"></span><span class="muted small">Cargá el stock físico contado. Solo los productos con diferencia generan un ajuste.</span></div>'+
-    '<div class="info">El ajuste queda registrado como un remito interno <b>AJ-####</b>, con responsable y motivo, para que la diferencia entre remitos y conteo quede explicada.</div></div>';
+    '<div class="info">El ajuste queda registrado como un remito interno <b>AJ-####</b>, con responsable y motivo, para que la diferencia entre remitos y conteo quede explicada.</div>'+
+    '<div class="toolbar" style="margin:10px 0 0"><span class="btn filebtn pri">📥 Importar Excel de Chemical Warehouse<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onchange="importarCW(this.files[0]);this.value=\'\'"></span>'+
+    '<span class="muted small">Sirve el Excel de un conteo o la descarga de “Stock” de la Chemical Warehouse. Primero elegí la base.</span>'+(c.imp?'<span class="sp"></span><button class="btn sm" onclick="ST.conteo.imp=null;ST.conteo.vals={};vConteo()">Descartar importación</button>':'')+'</div>'+
+    (c.imp?panelImport(c.imp):'')+'</div>';
   h+='<div class="card"><table class="t lines"><thead><tr><th>ID</th><th>Producto</th><th>Envase</th><th class="n">Stock sistema</th><th class="n" style="width:150px">Stock físico</th><th class="n">Diferencia</th><th class="n">Dif. %</th><th class="n">≈ Envases</th></tr></thead><tbody>';
   prodsBase(c.base).sort(function(a,b){return a.id>b.id?1:-1;}).forEach(function(p){
     var s=stk(p.id);
-    h+='<tr><td class="muted">'+p.id+'</td><td><b>'+esc(p.nombre)+'</b></td><td class="small">'+esc(p.envase||'')+'</td><td class="n">'+nf(s.stock)+' '+p.unidad+'</td>'+
+    h+='<tr id="cr_'+p.id+'"><td class="muted">'+p.id+'</td><td><b>'+esc(p.nombre)+'</b>'+(p.codigo_cs?' <span class="muted small">'+esc(p.codigo_cs)+'</span>':'')+'</td><td class="small">'+esc(p.envase||'')+'</td><td class="n">'+nf(s.stock)+' '+p.unidad+'</td>'+
       '<td><input type="text" class="num" value="'+esc(c.vals[p.id]||'')+'" oninput="ST.conteo.vals[\''+p.id+'\']=this.value;difConteo(\''+p.id+'\')"></td>'+
       '<td class="n" id="cd_'+p.id+'"></td><td class="n" id="cp_'+p.id+'"></td><td class="n" id="ce_'+p.id+'"></td></tr>';
   });
   h+='</tbody></table></div>';
   h+='<div class="card"><div class="form" style="grid-template-columns:1fr 1fr 2fr auto;align-items:end">'+
-    '<label class="f">Fecha del conteo<input type="date" id="cFecha" value="'+hoyISO()+'"></label>'+
+    '<label class="f">Fecha del conteo<input type="date" id="cFecha" value="'+(c.imp&&c.imp.fecha?c.imp.fecha:hoyISO())+'"></label>'+
     '<label class="f">Responsable *<input type="text" id="cResp" value="'+esc(lsGet('qsb_resp'))+'"></label>'+
     '<label class="f">Motivo / comentario *<input type="text" id="cMot" value="'+esc(c.motivo)+'" oninput="ST.conteo.motivo=this.value" placeholder="Ej.: conteo mensual noviembre; diferencia por remito no cargado…"></label>'+
     '<button class="btn grn" id="cGuardar" onclick="guardarAjuste()" style="padding:9px 18px;font-weight:600">Registrar ajuste</button></div><div id="cResumen" class="muted small" style="margin-top:10px"></div></div>';
@@ -815,11 +1030,12 @@ function difConteo(id){
   var s=stk(id), p=prod(id), v=parseNum(ST.conteo.vals[id]);
   var d=document.getElementById('cd_'+id), pc=document.getElementById('cp_'+id), e=document.getElementById('ce_'+id);
   if(!d) return;
-  if(!isFinite(v)){ d.textContent=''; pc.textContent=''; e.textContent=''; resumenConteo(); return; }
+  if(!isFinite(v)){ d.textContent=''; pc.textContent=''; e.textContent=''; var tr0=document.getElementById('cr_'+id); if(tr0) tr0.className=''; resumenConteo(); return; }
   var dif=Math.round((v-s.stock)*100)/100;
   d.innerHTML='<b class="'+(dif<0?'neg':dif>0?'pos':'')+'">'+(dif>0?'+':'')+nf(dif)+'</b>';
   pc.textContent = s.stock? nf(dif/s.stock*100,1)+'%' : '';
   e.textContent = p.capacidad? nf(dif/p.capacidad,1) : '';
+  var tr=document.getElementById('cr_'+id); if(tr) tr.className = difGrande(dif,s.stock,p) ? 'difalta' : '';
   resumenConteo();
 }
 function lineasConteo(){
@@ -829,34 +1045,47 @@ function lineasConteo(){
 }
 function resumenConteo(){
   var n=Object.keys(ST.conteo.vals).filter(function(k){return isFinite(parseNum(ST.conteo.vals[k]));}).length, l=lineasConteo().length;
-  var el=document.getElementById('cResumen'); if(el) el.textContent = n+' producto(s) contado(s) · '+l+' con diferencia.';
+  var g=lineasConteo().filter(function(x){ return difGrande(x.cantidad, stk(x.producto_id).stock, prod(x.producto_id)); }).length;
+  var el=document.getElementById('cResumen'); if(el) el.innerHTML = n+' producto(s) contado(s) · '+l+' con diferencia'+(g?' · <b class="neg">'+g+' con diferencia importante</b> (más de 10% o más de medio envase), resaltados en naranja':'')+'.';
 }
 function guardarAjuste(forzar){
   var lineas=lineasConteo();
   var resp=document.getElementById('cResp').value.trim(), mot=document.getElementById('cMot').value.trim(), fecha=document.getElementById('cFecha').value;
   if(!lineas.length){ toast('No hay diferencias para ajustar','bad'); return; }
   if(!resp||!mot){ toast('Completá responsable y motivo','bad'); return; }
+  var grandes=lineas.filter(function(x){ return difGrande(x.cantidad, stk(x.producto_id).stock, prod(x.producto_id)); });
+  if(grandes.length && !forzar){
+    modal(mHead('Revisá las diferencias')+'<div class="mb"><div class="warn">Hay <b>'+grandes.length+'</b> producto(s) con diferencia importante entre el conteo y lo que dicen los remitos. Antes de ajustar, conviene revisar si falta cargar algún remito.</div>'+
+      '<table class="t"><thead><tr><th>Producto</th><th class="n">Sistema</th><th class="n">Contado</th><th class="n">Diferencia</th></tr></thead><tbody>'+
+      grandes.map(function(x){ var p=prod(x.producto_id), s=stk(x.producto_id); return '<tr><td>'+esc(p.nombre)+'</td><td class="n">'+nf(s.stock)+'</td><td class="n">'+nf(s.stock+x.cantidad)+'</td><td class="n '+(x.cantidad<0?'neg':'pos')+'">'+(x.cantidad>0?'+':'')+nf(x.cantidad)+' '+p.unidad+'</td></tr>'; }).join('')+
+      '</tbody></table></div><div class="mf"><button class="btn" onclick="cerrar()">Revisar</button><button class="btn pri" onclick="cerrar();guardarAjuste(true)">Registrar igual</button></div>');
+    return;
+  }
   var b=document.getElementById('cGuardar'); b.disabled=true;
   lsSet('qsb_resp',resp);
-  srv('api_guardarRemito',{tipo:'Ajuste',fecha:fecha,base:ST.conteo.base,estado:'Emitido',obs:mot,responsable:resp,cliente:'',origen:'Conteo',lineas:lineas,forzar:!!forzar})
+  srv('api_guardarRemito',{tipo:'Ajuste',fecha:fecha,base:ST.conteo.base,estado:'Emitido',obs:mot,responsable:resp,cliente:'',origen:ST.conteo.imp?'Chemical Warehouse':'Conteo',lineas:lineas,forzar:!!forzar})
   .then(function(res){
     if(res.confirmar){ b.disabled=false; modal(mHead('Confirmar')+'<div class="mb"><div class="warn">'+esc(res.mensaje)+'</div></div><div class="mf"><button class="btn" onclick="cerrar()">Revisar</button><button class="btn pri" onclick="cerrar();guardarAjuste(true)">Guardar igual</button></div>','sm'); return; }
-    aplicarDatos(res.datos); ST.conteo.vals={}; ST.conteo.motivo=''; vConteo(); toast('Ajuste '+res.numero+' registrado','ok');
+    aplicarDatos(res.datos);
+    var arch=ST.conteo.imp&&ST.conteo.imp.archivo;
+    var fin=function(m,t){ ST.conteo.vals={}; ST.conteo.motivo=''; ST.conteo.imp=null; vConteo(); toast(m,t||'ok'); };
+    if(!arch){ fin('Ajuste '+res.numero+' registrado'); return; }
+    subirArchivos(res.id,[arch]).then(function(r){ fin('Ajuste '+res.numero+' registrado'+(r.ok?' con el Excel adjunto':' (no se pudo adjuntar el Excel: '+r.errores.join('; ')+')'), r.ok?'ok':'bad'); });
   }).catch(function(e){ b.disabled=false; toast(e.message,'bad'); });
 }
 
 /* ====================== Vista: Productos (admin) ====================== */
 function vProductos(){
   var h='<div class="toolbar"><span class="muted small">El ID identifica al producto en cada base. "Código Chemical Store" sirve para enlazarlo a futuro con QSB Chemical Store.</span><span class="sp"></span><button class="btn pri" onclick="editarProducto()">＋ Nuevo producto</button></div>';
-  h+='<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Base</th><th>Producto</th><th>Descripción</th><th>Unidad</th><th>Envase</th><th class="n">Capacidad</th><th class="n">Mínimo fijo</th><th>Código Chemical Store</th><th>Activo</th><th></th></tr></thead><tbody>';
+  h+='<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Base</th><th>Producto</th><th>Descripción</th><th>Unidad</th><th>Envase</th><th class="n">Capacidad</th><th class="n">Mínimo fijo</th><th>Código CW / Hygt</th><th>Nombres alternativos</th><th>Activo</th><th></th></tr></thead><tbody>';
   D.productos.slice().sort(function(a,b){return a.id>b.id?1:-1;}).forEach(function(p){
-    h+='<tr style="'+(p.activo==='NO'?'opacity:.5':'')+'"><td class="muted">'+p.id+'</td><td>'+pill(p.base)+'</td><td><b>'+esc(p.nombre)+'</b></td><td class="small">'+esc(p.descripcion)+'</td><td>'+p.unidad+'</td><td>'+esc(p.envase)+'</td><td class="n">'+nf(p.capacidad)+'</td><td class="n">'+(p.minimo_manual===''?'<span class="muted small">auto</span>':nf(p.minimo_manual))+'</td><td>'+esc(p.codigo_cs)+'</td><td>'+(p.activo==='NO'?'No':'Sí')+'</td><td><button class="btn sm" onclick="editarProducto(\''+p.id+'\')">Editar</button></td></tr>';
+    h+='<tr style="'+(p.activo==='NO'?'opacity:.5':'')+'"><td class="muted">'+p.id+'</td><td>'+pill(p.base)+'</td><td><b>'+esc(p.nombre)+'</b></td><td class="small">'+esc(p.descripcion)+'</td><td>'+p.unidad+'</td><td>'+esc(p.envase)+'</td><td class="n">'+nf(p.capacidad)+'</td><td class="n">'+(p.minimo_manual===''?'<span class="muted small">auto</span>':nf(p.minimo_manual))+'</td><td>'+esc(p.codigo_cs)+'</td><td class="small muted" style="max-width:220px">'+esc(p.alias||'')+'</td><td>'+(p.activo==='NO'?'No':'Sí')+'</td><td><button class="btn sm" onclick="editarProducto(\''+p.id+'\')">Editar</button></td></tr>';
   });
   h+='</tbody></table></div>';
   document.getElementById('view').innerHTML=h;
 }
 function editarProducto(id){
-  var p=id?prod(id):{base:'QSB',unidad:'Lt',envase:'IBC',capacidad:1000,minimo_manual:'',activo:'SI',nombre:'',descripcion:'',codigo_cs:''};
+  var p=id?prod(id):{base:'QSB',unidad:'Lt',envase:'IBC',capacidad:1000,minimo_manual:'',activo:'SI',nombre:'',descripcion:'',codigo_cs:'',alias:''};
   var h=mHead(id?'Editar '+esc(p.nombre):'Nuevo producto')+'<div class="mb"><div class="form" style="grid-template-columns:1fr 1fr">'+
     '<label class="f">Nombre comercial *<input type="text" id="pNom" value="'+esc(p.nombre)+'"></label>'+
     '<label class="f">Descripción / familia<input type="text" id="pDes" value="'+esc(p.descripcion)+'"></label>'+
@@ -865,7 +1094,8 @@ function editarProducto(id){
     '<label class="f">Envase<input type="text" id="pEnv" value="'+esc(p.envase)+'" placeholder="IBC, Bidón, Bolsa…"></label>'+
     '<label class="f">Capacidad del envase (Lt o Kg)<input type="text" class="num" id="pCap" value="'+esc(p.capacidad)+'"></label>'+
     '<label class="f">Mínimo fijo (vacío = automático)<input type="text" class="num" id="pMin" value="'+esc(p.minimo_manual)+'"></label>'+
-    '<label class="f">Código en QSB Chemical Store<input type="text" id="pCs" value="'+esc(p.codigo_cs)+'" placeholder="Para el enlace futuro"></label>'+
+    '<label class="f">Código en Chemical Warehouse / Hygt<input type="text" id="pCs" value="'+esc(p.codigo_cs)+'" placeholder="Ej.: ZEPHASE 1500"></label>'+
+    '<label class="f" style="grid-column:span 2">Nombres alternativos (separados por punto y coma)<textarea id="pAli" rows="2" placeholder="Ej.: RP9; RP 9; ZEPHASE1500">'+esc(p.alias||'')+'</textarea></label>'+
     (id?'<label class="f">Activo<select id="pAct"><option value="SI" '+(p.activo!=='NO'?'selected':'')+'>Sí</option><option value="NO" '+(p.activo==='NO'?'selected':'')+'>No (dado de baja)</option></select></label>':'')+
     '</div></div><div class="mf"><button class="btn" onclick="cerrar()">Cancelar</button><button class="btn pri" id="pOk">Guardar</button></div>';
   modal(h);
@@ -873,7 +1103,7 @@ function editarProducto(id){
     var g=function(i){var e=document.getElementById(i); return e?e.value:'';};
     var cap=g('pCap').trim(), mn=g('pMin').trim();
     var o={id:id||'',nombre:g('pNom'),descripcion:g('pDes'),base:id?p.base:g('pBase'),unidad:g('pUni'),envase:g('pEnv'),
-      capacidad:cap===''?'':parseNum(cap),minimo_manual:mn===''?'':parseNum(mn),codigo_cs:g('pCs'),activo:id?g('pAct'):'SI'};
+      capacidad:cap===''?'':parseNum(cap),minimo_manual:mn===''?'':parseNum(mn),codigo_cs:g('pCs'),alias:g('pAli'),activo:id?g('pAct'):'SI'};
     if(o.capacidad!==''&&!isFinite(o.capacidad)){ toast('Capacidad inválida','bad'); return; }
     if(o.minimo_manual!==''&&!isFinite(o.minimo_manual)){ toast('Mínimo inválido','bad'); return; }
     this.disabled=true;
@@ -891,7 +1121,7 @@ function vConfig(){
       '<label class="f">Meses para el consumo promedio<input type="text" class="num" id="kMes" value="'+esc(c.meses_promedio)+'"></label>'+
       '<label class="f">Stock mínimo = consumo × meses<input type="text" class="num" id="kCob" value="'+esc(c.cobertura_min)+'"></label>'+
       '<label class="f" style="grid-column:span 2">Proveedores (separados por coma)<input type="text" id="kProv" value="'+esc(c.proveedores)+'"></label>'+
-      '<label class="f" style="grid-column:span 2">Clientes / destinos (separados por coma)<input type="text" id="kCli" value="'+esc(c.clientes)+'"></label>'+
+      '<div class="muted small" style="grid-column:span 2">La lista de clientes y sus nombres alternativos se maneja en la sección <a class="lnk" onclick="ir(\'clientes\')">Clientes</a>.</div>'+
     '</div></div>'+
     '<div class="card"><h2>Alerta diaria por correo</h2><div class="form">'+
       '<label class="f">Correos que reciben la alerta (separados por coma)<input type="text" id="kMail" value="'+esc(c.correos)+'"></label>'+
@@ -909,7 +1139,7 @@ function vConfig(){
 }
 function guardarConfig(){
   var g=function(i){return document.getElementById(i).value;};
-  var o={empresa:g('kEmp'),meses_promedio:parseNum(g('kMes')),cobertura_min:parseNum(g('kCob')),proveedores:g('kProv'),clientes:g('kCli'),correos:g('kMail'),
+  var o={empresa:g('kEmp'),meses_promedio:parseNum(g('kMes')),cobertura_min:parseNum(g('kCob')),proveedores:g('kProv'),correos:g('kMail'),
     alerta_activa:document.getElementById('kAl').checked?'SI':'NO',cs_url:g('kCs').trim()};
   var b=document.getElementById('kOk'); b.disabled=true;
   srv('api_guardarConfig',CLAVE,o).then(function(d){ aplicarDatos(d); vConfig(); toast('Configuración guardada','ok'); })
