@@ -96,6 +96,7 @@ table.t tfoot td{font-weight:700;background:#F7F8FB}
 .p-Sinconsumo,.p-Sinstock,.p-Servicio{background:var(--grey);color:#596173}
 .p-Ingreso{background:#E5F0FA;color:#1D5D99}
 .p-Egreso{background:#FFF0E3;color:#A0520B}
+.p-Entregadirecta{background:#EEE8F8;color:#5B3D99}
 .p-Consumomedido{background:#F3EAFB;color:#6B3A99}
 .p-Ajuste{background:#FFF8D6;color:#7A6300}
 .p-QSB{background:#E8ECF6;color:var(--navy)}
@@ -227,6 +228,7 @@ function srv(fn){
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function nf(n,dec){ if(n===null||n===undefined||n==='') return '–'; return Number(n).toLocaleString('es-AR',{minimumFractionDigits:dec||0,maximumFractionDigits:dec||0}); }
 function ff(s){ if(!s) return '–'; var p=String(s).slice(0,10).split('-'); return p.length===3? p[2]+'/'+p[1]+'/'+p[0] : s; }
+function contraparte(r){ r=r||{}; return r.tipo==='Ingreso'?r.origen:(r.tipo==='Entrega directa'?(r.origen||'')+' → '+(r.cliente||''):r.cliente); }
 function pill(t,cls){ return '<span class="pill p-'+String(cls||t).replace(/\s+/g,'')+'">'+esc(t)+'</span>'; }
 function hoyISO(){ var d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); }
 function parseNum(v){ if(v===null||v===undefined) return NaN; v=String(v).trim(); if(!v) return NaN;
@@ -376,7 +378,7 @@ function vPanel(){
     h+='</tbody></table>'; }
   h+='</div>';
   h+='<div class="card"><h2>Últimos remitos<span class="r"><a class="lnk small" onclick="ir(\'remitos\')">Ver todos →</a></span></h2><table class="t"><thead><tr><th>Fecha</th><th>Tipo</th><th>N°</th><th>Origen / Cliente</th><th>Estado</th></tr></thead><tbody>';
-  ult.forEach(function(r){ h+='<tr class="click" onclick="verRemito(\''+r.id+'\')"><td>'+ff(r.fecha)+'</td><td>'+pill(r.tipo)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.tipo==='Ingreso'?r.origen:r.cliente)+'</td><td>'+pill(r.estado)+'</td></tr>'; });
+  ult.forEach(function(r){ h+='<tr class="click" onclick="verRemito(\''+r.id+'\')"><td>'+ff(r.fecha)+'</td><td>'+pill(r.tipo)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(contraparte(r))+'</td><td>'+pill(r.estado)+'</td></tr>'; });
   h+='</tbody></table></div></div>';
   // Consumo por base últimos meses
   h+='<div class="card"><h2>Consumo de los últimos '+nf(D.config.meses_promedio)+' meses por producto <span class="r muted small">egresos + consumos medidos, promedio mensual</span></h2>';
@@ -449,7 +451,7 @@ function kardex(id){
   var filas=movs.map(function(m){
     var r=remito(m.remito_id)||{}; var an=(m.anulado==='SI');
     if(!an) saldo+=Number(m.delta);
-    return '<tr class="click" style="'+(an?'opacity:.45;text-decoration:line-through':'')+'" onclick="verRemito(\''+m.remito_id+'\')"><td>'+ff(m.fecha)+'</td><td>'+pill(m.tipo)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.tipo==='Ingreso'?r.origen:r.cliente)+'</td><td class="n '+(m.delta<0?'':'pos')+'">'+(m.delta>0?'+':'')+nf(m.delta)+'</td><td class="n"><b>'+nf(saldo)+'</b></td><td class="small muted">'+esc([m.lote,m.obs].filter(Boolean).join(' · '))+'</td></tr>';
+    return '<tr class="click" style="'+(an?'opacity:.45;text-decoration:line-through':'')+'" onclick="verRemito(\''+m.remito_id+'\')"><td>'+ff(m.fecha)+'</td><td>'+pill(m.tipo)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(contraparte(r))+'</td><td class="n '+(m.delta<0?'':'pos')+'">'+(m.delta>0?'+':'')+nf(m.delta)+'</td><td class="n"><b>'+nf(saldo)+'</b></td><td class="small muted">'+esc([m.lote,m.obs].filter(Boolean).join(' · '))+'</td></tr>';
   }).reverse();
   var h=mHead(esc(p.nombre)+' '+pill(p.base))+'<div class="mb">'+
     '<div class="kv"><div><b>ID</b>'+p.id+'</div><div><b>Descripción</b>'+esc(p.descripcion)+'</div><div><b>Envase</b>'+esc(p.envase||'–')+(p.capacidad?' · '+nf(p.capacidad)+' '+p.unidad:'')+'</div><div><b>Estado</b>'+pill(s.estado)+'</div>'+
@@ -462,7 +464,7 @@ function kardex(id){
 function exportarKardex(id){
   var saldo=0, p=prod(id);
   var f=D.movimientos.filter(function(m){return m.producto_id===id;}).sort(function(a,b){ return (a.fecha+a.creado+a.id)>(b.fecha+b.creado+b.id)?1:-1; })
-    .map(function(m){ var r=remito(m.remito_id)||{}; if(m.anulado!=='SI') saldo+=Number(m.delta); return [ff(m.fecha),m.tipo,r.numero,r.tipo==='Ingreso'?r.origen:r.cliente,Number(m.delta),saldo,m.anulado==='SI'?'ANULADO':'',m.lote,m.obs]; });
+    .map(function(m){ var r=remito(m.remito_id)||{}; if(m.anulado!=='SI') saldo+=Number(m.delta); return [ff(m.fecha),m.tipo,r.numero,contraparte(r),Number(m.delta),saldo,m.anulado==='SI'?'ANULADO':'',m.lote,m.obs]; });
   exportar('Kardex_'+p.id,['Fecha','Tipo','Remito','Proveedor / Cliente','Cantidad','Saldo','Anulado','Lote','Obs.'],f);
 }
 
@@ -474,14 +476,19 @@ function nuevoVacio(tipo){
 function vNuevo(){
   if(!ST.nuevo) ST.nuevo=nuevoVacio();
   var n=ST.nuevo;
-  var tipos=['Ingreso','Egreso','Consumo medido'];
-  var h='<div class="card"><div class="toolbar" style="margin-bottom:16px"><div class="seg">'+tipos.map(function(t){return '<button class="'+(n.tipo===t?'on':'')+'" onclick="cambiarTipo(\''+t+'\')">'+(t==='Ingreso'?'⬇ Ingreso (de proveedor)':t==='Egreso'?'⬆ Egreso (a cliente)':'◔ Consumo medido')+'</button>';}).join('')+'</div>'+
+  var tipos=['Ingreso','Egreso','Entrega directa','Consumo medido'];
+  var h='<div class="card"><div class="toolbar" style="margin-bottom:16px"><div class="seg">'+tipos.map(function(t){return '<button class="'+(n.tipo===t?'on':'')+'" onclick="cambiarTipo(\''+t+'\')">'+(t==='Ingreso'?'⬇ Ingreso (de proveedor)':t==='Egreso'?'⬆ Egreso (a cliente)':t==='Entrega directa'?'⇢ Entrega directa (proveedor → cliente)':'◔ Consumo medido')+'</button>';}).join('')+'</div>'+
     '<span class="sp"></span><span class="muted small">Para ajustes por diferencias de inventario usá <a class="lnk" onclick="ir(\'conteo\')">Conteo y ajuste</a></span></div>';
   h+='<div class="form" style="grid-template-columns:repeat(auto-fill,minmax(175px,1fr))">';
   if(n.tipo==='Ingreso'){
     h+='<label class="f" style="grid-column:span 1">N° remito del proveedor *<input type="text" id="nNum" value="'+esc(n.numero)+'" placeholder="01-008080"></label>'+
        '<label class="f">Fecha *<input type="date" id="nFecha" value="'+n.fecha+'"></label>'+
        '<label class="f" style="grid-column:span 2">Proveedor / origen *<input type="text" id="nOrigen" list="dlProv" value="'+esc(n.origen)+'" placeholder="G. Rodriguez, Quilmes…"></label>';
+  } else if(n.tipo==='Entrega directa'){
+    h+='<label class="f">N° remito del proveedor *<input type="text" id="nNum" value="'+esc(n.numero)+'" placeholder="00001-00008041"></label>'+
+       '<label class="f">Fecha *<input type="date" id="nFecha" value="'+n.fecha+'"></label>'+
+       '<label class="f">Proveedor *<input type="text" id="nOrigen" list="dlProv" value="'+esc(n.origen||'Hygt')+'"></label>'+
+       '<label class="f">Cliente que recibe *<input type="text" id="nCliente" list="dlCli" value="'+esc(n.cliente)+'" placeholder="EFO, EP…"></label>';
   } else if(n.tipo==='Egreso'){
     var sug=siguienteEgreso();
     h+='<label class="f">N° remito *<input type="text" id="nNum" value="'+esc(n.numero)+'" placeholder="'+esc(sug)+'"></label>'+
@@ -493,12 +500,14 @@ function vNuevo(){
        '<label class="f">Fecha de medición *<input type="date" id="nFecha" value="'+n.fecha+'"></label>'+
        '<label class="f">Cliente / yacimiento<input type="text" id="nCliente" list="dlCli" value="'+esc(n.cliente)+'"></label>';
   }
-  h+='<label class="f">Base<select id="nBase">'+['QSB','GSJ'].concat(n.tipo==='Ingreso'?['Todas']:[]).map(function(b){return '<option '+(n.base===b?'selected':'')+'>'+b+'</option>';}).join('')+'</select></label>'+
+  h+='<label class="f">Base<select id="nBase">'+['QSB','GSJ'].concat(n.tipo==='Ingreso'?['Todas']:[]).map(function(b){return '<option value="'+b+'" '+(n.base===b?'selected':'')+'>'+(b==='QSB'?'QSB · TSB Neuquén':b)+'</option>';}).join('')+'</select></label>'+
      '<label class="f">Responsable *<input type="text" id="nResp" value="'+esc(n.responsable)+'" placeholder="Nombre y apellido"></label>'+
      '<label class="f" style="grid-column:1/-1">Observaciones<input type="text" id="nObs" value="'+esc(n.obs)+'"></label></div>';
   h+='<datalist id="dlProv">'+D._listas.proveedores.map(function(x){return '<option value="'+esc(x)+'">';}).join('')+'</datalist>';
   h+='<datalist id="dlCli">'+D._listas.clientes.map(function(x){ var c=clientePorNombre(x); return '<option value="'+esc(x)+'"'+(c&&c.alias?' label="'+esc(c.alias)+'"':'')+'>'; }).join('')+'<option value="'+A_IDENT+'" label="Cliente que no está en la lista"></datalist>';
   h+='<div id="nAvisos"></div>';
+  if(n.tipo==='Entrega directa') h+='<div class="info">Usá <b>Entrega directa</b> cuando Hygt manda el químico <b>directo al cliente</b>, sin pasar por la base. Queda registrado en el historial y adjunto, pero <b>no cambia el stock</b> de la base ni el consumo promedio.</div>';
+  if(n.tipo==='Ingreso') h+='<div class="info small">En los remitos de Hygt, el destino <b>"TSB Neuquén"</b> es la base <b>QSB</b>.</div>';
   if(n.tipo==='Consumo medido') h+='<div class="info">Usá <b>Consumo medido</b> cuando el consumo se calcula por diferencia de nivel en el tanque del cliente (sin remito). Cargá la cantidad <b>consumida</b>, no el nivel que quedó.</div>';
   h+='</div>';
   h+='<div class="card" id="nLineasCard"></div>';
@@ -538,7 +547,7 @@ function pintarLineas(){
     card.innerHTML='<h2>Productos</h2><div class="info">Un remito <b>'+n.estado.toLowerCase()+'</b> se registra sin productos, solo para que su número quede en la secuencia.</div>'; return; }
   var ps=prodsBase(n.base);
   var dl='<datalist id="dlProd">'+ps.map(function(p){ return '<option value="'+esc(valorProd(p))+'" label="'+esc([p.codigo_cs].concat(listaAlias(p.alias)).filter(Boolean).join(' · ')+' · '+p.unidad)+'">'; }).join('')+'</datalist>';
-  var signo = n.tipo==='Ingreso'?1:-1;
+  var signo = n.tipo==='Ingreso'?1:(n.tipo==='Entrega directa'?0:-1);
   var h='<h2>Productos <span class="r muted small">Cantidad en Lt o Kg. Si cargás envases, la cantidad se calcula sola.</span></h2><table class="t lines"><thead><tr><th style="width:34%">Producto</th><th style="width:9%">Envases</th><th class="n" style="width:12%">Cantidad</th><th class="n">Stock actual</th><th class="n">Queda</th><th style="width:13%">Lote / N° IBC</th><th style="width:15%">Obs.</th><th></th></tr></thead><tbody>';
   n.lineas.forEach(function(l,i){
     var p=prod(l.producto_id), s=p?stk(p.id):null, q=parseNum(l.cantidad);
@@ -561,13 +570,13 @@ function setEnvases(i,v){ var l=ST.nuevo.lineas[i], p=prod(l.producto_id); l.env
   if(p&&p.capacidad&&isFinite(e)){ l.cantidad=String(e*p.capacidad); document.getElementById('lq'+i).value=l.cantidad; } actualizarQueda(i); }
 function actualizarQueda(i){ var n=ST.nuevo, l=n.lineas[i], s=stk(l.producto_id), q=parseNum(l.cantidad), el=document.getElementById('lr'+i);
   var tt=document.getElementById('lTot'); if(tt) tt.textContent=nf(n.lineas.reduce(function(a,x){ var v=parseNum(x.cantidad); return a+(isFinite(v)?v:0); },0));
-  if(!el) return; if(s&&isFinite(q)){ var qd=s.stock+(n.tipo==='Ingreso'?1:-1)*q; el.textContent=nf(qd); el.className='n '+(qd<0?'neg':''); } else el.textContent=''; }
+  if(!el) return; if(s&&isFinite(q)){ var qd=s.stock+(n.tipo==='Ingreso'?1:(n.tipo==='Entrega directa'?0:-1))*q; el.textContent=nf(qd); el.className='n '+(qd<0?'neg':''); } else el.textContent=''; }
 function agregarLinea(){ ST.nuevo.lineas.push({producto_id:'',cantidad:'',envases:'',lote:'',obs:''}); pintarLineas(); }
 function quitarLinea(i){ ST.nuevo.lineas.splice(i,1); if(!ST.nuevo.lineas.length) agregarLinea(); else pintarLineas(); }
 function avisosNuevo(){
   var n=ST.nuevo, av=[], num=String(n.numero||'').trim().toUpperCase();
   if(num && n.tipo!=='Consumo medido'){
-    var dup=D.remitos.filter(function(r){ return r.tipo===n.tipo && String(r.numero).toUpperCase()===num && (n.tipo!=='Ingreso'||String(r.origen).toUpperCase()===String(n.origen).trim().toUpperCase()); });
+    var dup=D.remitos.filter(function(r){ return r.tipo===n.tipo && String(r.numero).toUpperCase()===num && ((n.tipo!=='Ingreso'&&n.tipo!=='Entrega directa')||String(r.origen).toUpperCase()===String(n.origen).trim().toUpperCase()); });
     if(dup.length) av.push('<div class="err">⚠ El remito <b>'+esc(num)+'</b> ya está cargado ('+ff(dup[0].fecha)+', '+dup[0].estado+').</div>');
   }
   if(n.tipo==='Egreso' && num){
@@ -595,13 +604,14 @@ function guardarRemito(forzar){
     if(!(q>0)){ toast('Línea '+(i+1)+': cantidad inválida','bad'); return; }
   }
   if(n.tipo==='Egreso' && !String(n.cliente).trim() && n.estado==='Emitido'){ toast('Falta el cliente / destino','bad'); return; }
+  if(n.tipo==='Entrega directa'){ if(!String(n.origen).trim()){ toast('Falta el proveedor','bad'); return; } if(!String(n.cliente).trim()){ toast('Falta el cliente que recibió la entrega','bad'); return; } }
   if(n.tipo!=='Ingreso' && String(n.cliente).trim() && n.cliente!==A_IDENT && !(n.tipo==='Egreso' && n.estado!=='Emitido')){
     var cr=resolverCliente(n.cliente);
     if(!cr){ preguntarCliente(); return; }
     n.cliente=cr.nombre;
   }
   if(n.cliente===A_IDENT && !String(n.clienteRemito||'').trim()){ preguntarCliente(); return; }
-  var payload={ tipo:n.tipo, numero:n.numero, fecha:n.fecha, origen:n.tipo==='Ingreso'?n.origen:(n.tipo==='Egreso'?'QSB':''), cliente:n.tipo==='Ingreso'?'':n.cliente,
+  var payload={ tipo:n.tipo, numero:n.numero, fecha:n.fecha, origen:(n.tipo==='Ingreso'||n.tipo==='Entrega directa')?n.origen:(n.tipo==='Egreso'?'QSB':''), cliente:n.tipo==='Ingreso'?'':n.cliente,
     base:n.base==='Todas'?'':n.base, estado:n.tipo==='Egreso'?n.estado:'Emitido', obs:n.obs, responsable:n.responsable, cliente_remito:n.cliente===A_IDENT?n.clienteRemito:'',
     lineas:lineas.map(function(l){ return {producto_id:l.producto_id,cantidad:parseNum(l.cantidad),lote:l.lote,obs:l.obs}; }), forzar:!!forzar };
   var b=document.getElementById('nGuardar'); b.disabled=true; b.textContent='Guardando…';
@@ -626,7 +636,7 @@ function vRemitos(){
   var f=ST.rem;
   var h='<div class="toolbar">'+
     '<input type="text" class="search" placeholder="Buscar N°, proveedor, cliente, obs…" value="'+esc(f.q)+'" oninput="ST.rem.q=this.value;tablaRemitos()">'+
-    '<select onchange="ST.rem.tipo=this.value;tablaRemitos()">'+['Todos','Ingreso','Egreso','Consumo medido','Ajuste'].map(function(b){return '<option '+(f.tipo===b?'selected':'')+'>'+b+'</option>';}).join('')+'</select>'+
+    '<select onchange="ST.rem.tipo=this.value;tablaRemitos()">'+['Todos','Ingreso','Egreso','Entrega directa','Consumo medido','Ajuste'].map(function(b){return '<option '+(f.tipo===b?'selected':'')+'>'+b+'</option>';}).join('')+'</select>'+
     '<select onchange="ST.rem.estado=this.value;tablaRemitos()">'+['Todos','Emitido','Anulado','Servicio'].map(function(b){return '<option '+(f.estado===b?'selected':'')+'>'+b+'</option>';}).join('')+'</select>'+
     '<span class="muted small">Desde</span><input type="date" value="'+f.desde+'" onchange="ST.rem.desde=this.value;tablaRemitos()"><span class="muted small">hasta</span><input type="date" value="'+f.hasta+'" onchange="ST.rem.hasta=this.value;tablaRemitos()">'+
     '<span class="sp"></span><button class="btn" onclick="exportarRemitos()">⬇ Excel</button><button class="btn pri" onclick="ir(\'nuevo\')">＋ Cargar remito</button></div>'+
@@ -648,7 +658,7 @@ function tablaRemitos(){
   if(!rows.length) h+='<tr><td colspan="11" class="empty">Sin resultados</td></tr>';
   rows.forEach(function(r){
     var tot=r._lineas.reduce(function(a,m){return a+Number(m.delta);},0);
-    h+='<tr class="click" onclick="verRemito(\''+r.id+'\')"><td>'+ff(r.fecha)+'</td><td>'+pill(r.tipo)+'</td><td class="nw"><b>'+esc(r.numero)+'</b></td><td>'+(r.cliente===A_IDENT?pill('A identificar')+' <span class="small">'+esc(r.cliente_remito)+'</span>':esc(r.tipo==='Ingreso'?r.origen:r.cliente))+'</td><td>'+(r.base?pill(r.base):'')+'</td><td class="n">'+r._lineas.length+'</td><td class="n">'+(r._lineas.length?(tot>0?'+':'')+nf(tot):'–')+'</td><td>'+pill(r.estado)+'</td><td class="small muted">'+esc(r.responsable)+'</td><td class="small">'+(adjuntosRem(r).length?adjuntosRem(r).length:'')+'</td><td>'+(r.obs?'<span title="'+esc(r.obs)+'">💬</span>':'')+'</td></tr>';
+    h+='<tr class="click" onclick="verRemito(\''+r.id+'\')"><td>'+ff(r.fecha)+'</td><td>'+pill(r.tipo)+'</td><td class="nw"><b>'+esc(r.numero)+'</b></td><td>'+(r.cliente===A_IDENT?pill('A identificar')+' <span class="small">'+esc(r.cliente_remito)+'</span>':esc(contraparte(r)))+'</td><td>'+(r.base?pill(r.base):'')+'</td><td class="n">'+r._lineas.length+'</td><td class="n">'+(r._lineas.length?(tot>0?'+':'')+nf(tot):'–')+'</td><td>'+pill(r.estado)+'</td><td class="small muted">'+esc(r.responsable)+'</td><td class="small">'+(adjuntosRem(r).length?adjuntosRem(r).length:'')+'</td><td>'+(r.obs?'<span title="'+esc(r.obs)+'">💬</span>':'')+'</td></tr>';
   });
   h+='</tbody><tfoot><tr><td colspan="11">'+rows.length+' remitos</td></tr></tfoot></table>';
   document.getElementById('tRem').innerHTML=h;
@@ -673,7 +683,7 @@ function exportarRemitos(){
 function verRemito(id){
   var r=remito(id); if(!r) return;
   var h=mHead(pill(r.tipo)+' Remito '+esc(r.numero)+' '+pill(r.estado))+'<div class="mb">'+
-    '<div class="kv"><div><b>Fecha</b>'+ff(r.fecha)+'</div><div><b>'+(r.tipo==='Ingreso'?'Proveedor':'Cliente')+'</b>'+esc((r.tipo==='Ingreso'?r.origen:r.cliente)||'–')+'</div><div><b>Base</b>'+esc(r.base||'–')+'</div><div><b>Responsable</b>'+esc(r.responsable||'–')+'</div>'+
+    '<div class="kv"><div><b>Fecha</b>'+ff(r.fecha)+'</div><div><b>'+(r.tipo==='Ingreso'?'Proveedor':r.tipo==='Entrega directa'?'Proveedor → cliente':'Cliente')+'</b>'+esc((contraparte(r))||'–')+'</div><div><b>Base</b>'+esc(r.base||'–')+'</div><div><b>Responsable</b>'+esc(r.responsable||'–')+'</div>'+
     '<div style="grid-column:span 2"><b>Observaciones</b>'+esc(r.obs||'–')+'</div><div><b>Cargado</b>'+esc(r.creado||'–')+'</div><div><b>ID</b>'+r.id+'</div>'+
     (r.anulado_motivo?'<div style="grid-column:span 4"><b>Anulación</b><span class="neg">'+esc(r.anulado_motivo)+'</span></div>':'')+'</div>';
   if(r.cliente===A_IDENT){
@@ -972,7 +982,7 @@ function vMovs(){
   var f=ST.mov;
   var h='<div class="toolbar">'+
     '<input type="text" class="search" placeholder="Buscar producto, remito, lote…" value="'+esc(f.q)+'" oninput="ST.mov.q=this.value;tablaMovs()">'+
-    '<select onchange="ST.mov.tipo=this.value;tablaMovs()">'+['Todos','Ingreso','Egreso','Consumo medido','Ajuste'].map(function(b){return '<option '+(f.tipo===b?'selected':'')+'>'+b+'</option>';}).join('')+'</select>'+
+    '<select onchange="ST.mov.tipo=this.value;tablaMovs()">'+['Todos','Ingreso','Egreso','Entrega directa','Consumo medido','Ajuste'].map(function(b){return '<option '+(f.tipo===b?'selected':'')+'>'+b+'</option>';}).join('')+'</select>'+
     '<select onchange="ST.mov.base=this.value;tablaMovs()">'+['Todas','QSB','GSJ'].map(function(b){return '<option '+(f.base===b?'selected':'')+'>'+b+'</option>';}).join('')+'</select>'+
     '<span class="muted small">Desde</span><input type="date" value="'+f.desde+'" onchange="ST.mov.desde=this.value;tablaMovs()"><span class="muted small">hasta</span><input type="date" value="'+f.hasta+'" onchange="ST.mov.hasta=this.value;tablaMovs()">'+
     '<span class="sp"></span><button class="btn" onclick="exportarMovs()">⬇ Excel</button></div><div class="tw" id="tMov"></div>';
@@ -992,7 +1002,7 @@ function tablaMovs(){
   var h='<table class="t"><thead><tr><th>Fecha</th><th>Tipo</th><th>Remito</th><th>Proveedor / Cliente</th><th>Base</th><th>Producto</th><th class="n">Cantidad</th><th>Lote / Obs.</th></tr></thead><tbody>';
   if(!rows.length) h+='<tr><td colspan="8" class="empty">Sin resultados</td></tr>';
   rows.slice(0,1500).forEach(function(m){ var p=prod(m.producto_id)||{}, r=remito(m.remito_id)||{}, an=m.anulado==='SI';
-    h+='<tr class="click" style="'+(an?'opacity:.45;text-decoration:line-through':'')+'" onclick="verRemito(\''+m.remito_id+'\')"><td>'+ff(m.fecha)+'</td><td>'+pill(m.tipo)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.tipo==='Ingreso'?r.origen:r.cliente)+'</td><td>'+pill(p.base||'')+'</td><td>'+esc(p.nombre)+'</td><td class="n '+(m.delta>0?'pos':'')+'">'+(m.delta>0?'+':'')+nf(m.delta)+' '+(p.unidad||'')+'</td><td class="small muted">'+esc([m.lote,m.obs].filter(Boolean).join(' · '))+'</td></tr>'; });
+    h+='<tr class="click" style="'+(an?'opacity:.45;text-decoration:line-through':'')+'" onclick="verRemito(\''+m.remito_id+'\')"><td>'+ff(m.fecha)+'</td><td>'+pill(m.tipo)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(contraparte(r))+'</td><td>'+pill(p.base||'')+'</td><td>'+esc(p.nombre)+'</td><td class="n '+(m.delta>0?'pos':'')+'">'+(m.delta>0?'+':'')+nf(m.delta)+' '+(p.unidad||'')+'</td><td class="small muted">'+esc([m.lote,m.obs].filter(Boolean).join(' · '))+'</td></tr>'; });
   h+='</tbody><tfoot><tr><td colspan="8">'+rows.length+' movimientos'+(rows.length>1500?' (se muestran los 1.500 más recientes; usá los filtros o exportá)':'')+'</td></tr></tfoot></table>';
   document.getElementById('tMov').innerHTML=h;
 }
